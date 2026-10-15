@@ -98,6 +98,18 @@ flash-ezurio-initiator:
 build-flash-ezurio-initiator: build-ezurio-initiator
     @just flash-ezurio-initiator
 
+# Build ezurio initiator RAS firmware with four local antennas.
+build-ezurio-initiator-a4:
+    bash ci/build.sh --target initiator --preset ezurio_bl54l15u_cent_a4_4
+
+# Flash the existing ezurio initiator RAS build with four local antennas.
+flash-ezurio-initiator-a4:
+    west flash --runner jlink --reset --pre-script-cmd "exec DisableAutoUpdateFW" -d initiator/build_ezurio_bl54l15u_cent_a4_4
+
+# Build and flash ezurio initiator RAS firmware with four local antennas.
+build-flash-ezurio-initiator-a4: build-ezurio-initiator-a4
+    @just flash-ezurio-initiator-a4
+
 # Build ezurio initiator IPT firmware.
 build-ezurio-initiator-ipt:
     bash ci/build.sh --target initiator --preset ezurio_bl54l15u_cent_a2_4_ipt
