@@ -120,8 +120,10 @@ static bool parse_ranging_header(struct ras_ranging_header * p_header, void * p_
         p_context->failed = true;
         return false;
     }
-    p_context->steps.n_ap = POPCOUNT(p_header->antenna_paths_mask);
-    if (p_context->steps.n_ap == 0 || p_context->steps.n_ap > MARS_CS_MAX_ANTENNA_PATHS)
+    /* Mode 1 has no tone/antenna-path data, so the RAS header may report an
+     * empty mask, which is treated as one path. */
+    p_context->steps.n_ap = MAX(1, POPCOUNT(p_header->antenna_paths_mask));
+    if (p_context->steps.n_ap > MARS_CS_MAX_ANTENNA_PATHS)
     {
         p_context->failed = true;
         return false;
