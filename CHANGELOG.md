@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v1.21.2](https://github.com/Metirionic/mars-cs-nrf54l/releases/tag/v1.21.2) - 2026-12-08
+#### Bug Fixes
+- disable cs test - ([b28d63a](https://github.com/Metirionic/mars-cs-nrf54l/commit/b28d63aaa76a148732628a6acd97b01742c7752e)) - Belal Al-Qudsi
+
+- - -
+
 ## [v1.21.1](https://github.com/Metirionic/mars-cs-nrf54l/releases/tag/v1.21.1) - 2026-12-01
 #### Bug Fixes
 - (**cs**) accept empty RAS antenna-path masks for Mode 1 - ([c2a558e](https://github.com/Metirionic/mars-cs-nrf54l/commit/c2a558eabfcc2496aea7dabe368c61dd8b4323a9)) - Johannes Guertler
