@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v1.21.4](https://github.com/Metirionic/mars-cs-nrf54l/releases/tag/v1.21.4) - 2026-12-21
+#### Bug Fixes
+- extract shared segger console configurations - ([b37b12a](https://github.com/Metirionic/mars-cs-nrf54l/commit/b37b12ab271a9b8a753299d84d6b293e35a1898c)) - Tim Taubert
+
+- - -
+
 ## [v1.21.3](https://github.com/Metirionic/mars-cs-nrf54l/releases/tag/v1.21.3) - 2026-12-21
 #### Bug Fixes
 - calculate timing budget dynamically - ([4a64498](https://github.com/Metirionic/mars-cs-nrf54l/commit/4a644981c5ae4d48070786796cad7bc9008abd3c)) - Tim Taubert
