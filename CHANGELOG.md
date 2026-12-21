@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v1.21.3](https://github.com/Metirionic/mars-cs-nrf54l/releases/tag/v1.21.3) - 2026-12-21
+#### Bug Fixes
+- calculate timing budget dynamically - ([4a64498](https://github.com/Metirionic/mars-cs-nrf54l/commit/4a644981c5ae4d48070786796cad7bc9008abd3c)) - Tim Taubert
+
+- - -
+
 ## [v1.21.2](https://github.com/Metirionic/mars-cs-nrf54l/releases/tag/v1.21.2) - 2026-12-08
 #### Bug Fixes
 - disable cs test - ([b28d63a](https://github.com/Metirionic/mars-cs-nrf54l/commit/b28d63aaa76a148732628a6acd97b01742c7752e)) - Belal Al-Qudsi
