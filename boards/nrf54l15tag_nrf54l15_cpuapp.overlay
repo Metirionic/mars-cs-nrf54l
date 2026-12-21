@@ -33,7 +33,7 @@
  * USB/UART bridge, so an external UART-to-USB adapter (e.g. FT232R) must be
  * wired to the COBS UART to read the ranging stream. The TAG exposes only this
  * one UART — there is no console/shell UART; console goes over Segger RTT via
- * the debug probe (see boards/nrf54l15tag.conf and docs/hardware.md). The
+ * the debug probe (see boards/segger_console.conf and docs/hardware.md). The
  * uart20 pinctrl (TX P1.13 / RX P1.14 -> external FT232R) and enable live in
  * the shared uart20_p1_13_p1_14.dtsi (also used by the Fanstel BM15C, which
  * routes the COBS UART to the same pins).

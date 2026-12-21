@@ -26,7 +26,7 @@
  * debugger). The nrf54l15dk base binds zephyr,console / shell-uart /
  * uart-mcumgr / bt-mon-uart / bt-c2h-uart to uart20 — here the COBS stream —
  * so those are /delete-property/'d below to keep uart20 for COBS only;
- * boards/raytac_an54lv_k15.conf selects the RTT backend and disables the DK
+ * boards/segger_console.conf selects the RTT backend and disables the DK
  * defconfig's UART_CONSOLE. (The AN54LV-K15 EVB is flashed and its console
  * read through an nRF54L15 DK's DEBUG OUT header, like the TAG.) See
  * docs/hardware.md.

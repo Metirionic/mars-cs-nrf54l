@@ -38,7 +38,7 @@
  * integrates it). The nrf54l15dk base (nrf54l_05_10_15_cpuapp_common.dtsi)
  * binds zephyr,console / shell-uart / uart-mcumgr / bt-mon-uart / bt-c2h-uart
  * to uart20 — here the COBS stream — so those are /delete-property/'d below
- * to keep uart20 for COBS only; boards/insight_isp2454.conf selects the RTT
+ * to keep uart20 for COBS only; boards/segger_console.conf selects the RTT
  * backend and disables the DK defconfig's UART_CONSOLE. (The DK-default
  * uart30 console pins P0.00/P0.01 are not routed to the Interface Board; a
  * uart30 console would need Insight's P0.02/P0.03 remap.) See
