@@ -31,12 +31,12 @@ flowchart LR
 |-----------|----------------|
 | [`initiator/`](../initiator/) | Application startup, measurement delivery, and UART output. |
 | [`reflector/`](../reflector/) | Advertising, reflector setup, and ranging-response lifecycle. |
-| [`common/`](../common/) | Initiator connection and acquisition flow, measurement parsing, antenna configuration, and stalled-ranging recovery. |
+| [`common/`](../common/) | Initiator connection and acquisition flow, measurement parsing, antenna configuration, CS diagnostics, and stalled-ranging recovery. |
 | nRF Connect SDK / Zephyr | Bluetooth services and host APIs, controller integration, scheduling, and hardware drivers. The Nordic controller executes the Channel Sounding procedures. |
 | [mars-bluetooth-hci](https://github.com/Metirionic/mars-bluetooth-hci) | Measurement data types and binary serialization, exposed to the C firmware through a Rust C API. |
 
 The initiator links the shared C library and the Rust serializer. The reflector
-compiles only the antenna and watchdog sources from `common/` alongside its
+compiles the antenna, diagnostics, recovery, and watchdog sources from `common/` alongside its
 application. This keeps acquisition, parsing, and serialization on the initiator.
 
 ## Measurement flow

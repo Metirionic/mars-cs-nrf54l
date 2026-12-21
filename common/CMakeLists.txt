@@ -7,6 +7,8 @@ add_library(
   ble_callbacks.c
   ble_scanning.c
   cs_initiator.c
+  cs_diagnostics.c
+  cs_recovery.c
   cs_step_parse.c
   cs_timing.c
   cs_watchdog.c
