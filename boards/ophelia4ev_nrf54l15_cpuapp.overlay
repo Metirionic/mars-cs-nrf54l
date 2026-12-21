@@ -18,7 +18,7 @@
  * where console (uart30) and COBS (uart20) are separate UARTs — the
  * ophelia4ev board def binds ALL five console chosen nodes to uart20, here the
  * COBS stream, so they are /delete-property/'d below to keep uart20 for COBS
- * only; boards/ophelia4ev.conf selects the RTT backend and disables the
+ * only; boards/segger_console.conf selects the RTT backend and disables the
  * defconfig's CONFIG_UART_CONSOLE. The module's uart30 console pins
  * (P0.00/P0.01) sit on unmounted P1 header pins, so the DK-style uart30
  * console is not physically reachable — RTT via the probe is the only console.

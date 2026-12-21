@@ -36,7 +36,7 @@
  * debugger). The nrf54l15dk base (nrf54l_05_10_15_cpuapp_common.dtsi) binds
  * zephyr,console / shell-uart / uart-mcumgr / bt-mon-uart / bt-c2h-uart to
  * uart20 — here the COBS stream — so those are /delete-property/'d below to
- * keep uart20 for COBS only; boards/kaga_ec4l15ba1.conf selects the RTT
+ * keep uart20 for COBS only; boards/segger_console.conf selects the RTT
  * backend and disables the DK defconfig's UART_CONSOLE. (The DK-default
  * uart30 console pins P0.00/P0.01 reach only the CN8/CN9 headers, which are
  * not fitted; a uart30 console would need headers soldered first — RTT

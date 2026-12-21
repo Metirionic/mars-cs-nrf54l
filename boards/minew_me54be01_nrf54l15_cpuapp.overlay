@@ -21,7 +21,7 @@
  * debugger). The nrf54l15dk base (nrf54l_05_10_15_cpuapp_common.dtsi) binds
  * zephyr,console / shell-uart / uart-mcumgr / bt-mon-uart / bt-c2h-uart to
  * uart20 — here the COBS stream — so those are /delete-property/'d below to
- * keep uart20 for COBS only; boards/minew_me54be01.conf selects the RTT
+ * keep uart20 for COBS only; boards/segger_console.conf selects the RTT
  * backend and disables the DK defconfig's UART_CONSOLE. (The nrf54l15tag base
  * doesn't set those chosen nodes, so the TAG needs no such deletion.) See
  * docs/hardware.md.
