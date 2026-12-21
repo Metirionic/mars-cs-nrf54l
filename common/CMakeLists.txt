@@ -8,6 +8,7 @@ add_library(
   ble_scanning.c
   cs_initiator.c
   cs_step_parse.c
+  cs_timing.c
   cs_watchdog.c
   subevent.c
   addr_utils.c)
