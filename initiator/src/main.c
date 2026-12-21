@@ -23,6 +23,7 @@
 #include "antenna.h"
 #include "ble_callbacks.h"
 #include "cs_initiator.h"
+#include "cs_recovery.h"
 #include "cs_watchdog.h"
 #include "serialize.h"
 #include "subevent.h"
@@ -213,32 +214,14 @@ static void config_create_hook(struct bt_conn_le_cs_config * config)
     cs_config = *config;
 }
 
-/** @brief Reboot if watchdog recovery has not completed before the timer expires. */
-static void reboot_fallback_handler(struct k_timer * timer)
-{
-    ARG_UNUSED(timer);
-
-    sys_reboot(SYS_REBOOT_COLD);
-}
-
-static K_TIMER_DEFINE(reboot_fallback, reboot_fallback_handler, NULL);
-
 /** @brief Recover stalled ranging by disconnecting, with a timed reboot fallback. */
 static void cs_watchdog_recovery_cb(void)
 {
-    /* Start the reboot timer before UART output or disconnect can block. */
-    k_timer_start(&reboot_fallback, K_MSEC(2000), K_NO_WAIT);
+    cs_recovery_arm_fallback();
 
     (void)serialize_send_log_message("CS watchdog: no completed procedure, forcing disconnect");
 
-    struct bt_conn * conn = ble_callbacks_get_connection();
-
-    if (conn != NULL && bt_conn_disconnect(conn, BT_HCI_ERR_LOCALHOST_TERM_CONN) == 0)
-    {
-        return;
-    }
-
-    sys_reboot(SYS_REBOOT_COLD);
+    cs_recovery_disconnect_or_reboot(ble_callbacks_get_connection());
 }
 
 #define RF_SWITCH_SUPPLY_GPIO_NODE DT_NODELABEL(gpio2)
