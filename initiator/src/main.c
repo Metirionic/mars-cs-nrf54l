@@ -5,7 +5,7 @@
  */
 
 /** @file
- *  @brief Channel Sounding initiator with ranging requester sample
+ *  @brief Channel Sounding initiator with UART ranging output.
  */
 
 #include <stdio.h>
@@ -29,34 +29,55 @@
 
 LOG_MODULE_REGISTER(app_main, LOG_LEVEL_INF);
 
-/** @brief Saved CS config from config creation callback (used for role in serialization). */
+/** @brief Return the firmware CS settings and procedure interval. */
+static struct cs_initiator_config get_initiator_config(void)
+{
+    const struct bt_le_cs_create_config_params create_config = {
+        .id                     = 0,
+        .mode                   = BT_CONN_LE_CS_MAIN_MODE_2_NO_SUB_MODE,
+        .min_main_mode_steps    = 2,
+        .max_main_mode_steps    = 5,
+        .main_mode_repetition   = 0,
+        .mode_0_steps           = 3,
+        .role                   = BT_CONN_LE_CS_ROLE_INITIATOR,
+        .rtt_type               = BT_CONN_LE_CS_RTT_TYPE_AA_ONLY,
+        .cs_sync_phy            = BT_CONN_LE_CS_SYNC_1M_PHY,
+        .channel_map_repetition = 1,
+        .channel_selection_type = BT_CONN_LE_CS_CHSEL_TYPE_3B,
+        .ch3c_shape             = BT_CONN_LE_CS_CH3C_SHAPE_HAT,
+        .ch3c_jump              = 2,
+#if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+        /* Bit 0 enables inline PCT transfer. */
+        .cs_enhancements_1 = 1,
+#endif
+    };
+
+    const struct cs_initiator_config config = {
+        .create_config = create_config,
+        .procedure_phy = BT_LE_CS_PROCEDURE_PHY_2M,
+        /* ~5.33 Hz at a 37.5 ms connection interval, with UART headroom for
+         * 75 Mode-0/2 steps at 921600 baud. Revisit if these settings change. */
+        .min_procedure_interval = 5,
+        .max_procedure_interval = 5,
+    };
+
+    return config;
+}
+
+/* Serialization uses the role from the negotiated configuration. */
 static struct bt_conn_le_cs_config cs_config;
 
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-/**
- * @brief Process populated subevent events by serializing them over UART COBS.
- *
- * Called on the main loop thread from cs_initiator_consume_pending_event(); the shared IPT skeleton populates the
- * events on the BT RX thread and hands them over. The blocking serialize + UART TX path must stay off the RX thread,
- * where it would delay the SDC's step-data delivery until the controller aborts the surplus subevents (#173 — numbers
- * in docs/architecture.md).
- */
+/** @brief Serialize completed subevents on the main thread to keep Bluetooth reception responsive. */
 static void process_subevent_cb(SubeventResultEvent_t * p_local_event, SubeventResultEvent_t * p_peer_event)
 {
-    /* CS liveness watchdog (#116): the skeleton hands over completed procedures with step data, and this thread
-     * consumes them at the wire rate — so the pet paces at the consume rate, not the completion rate, and holds the
-     * link while the wire keeps up (see #173). */
+    /* Feed the watchdog as completed procedures reach the UART consumer. */
     cs_watchdog_pet();
 
     serialize_run(p_local_event, p_peer_event);
 }
 #else
-/**
- * @brief Callback for ranging data received from peer (realtime or on-demand).
- *
- * Checks counter match, validates step data, populates SubeventResultEvents
- * via subevent_populate, serializes each subevent via UART COBS, and signals the main loop.
- */
+/** @brief Validate and serialize peer ranging data, then release the local step buffer. */
 static void ranging_data_cb(struct bt_conn * p_conn, uint16_t ranging_counter, int err)
 {
     ARG_UNUSED(p_conn);
@@ -64,17 +85,13 @@ static void ranging_data_cb(struct bt_conn * p_conn, uint16_t ranging_counter, i
     if (err)
     {
         LOG_ERR("Error when receiving ranging data with ranging counter %d (err %d)", ranging_counter, err);
-        /* Fault-path diagnostic: make the stall trigger visible on the COBS
-         * UART — the host's only window into the initiator. */
+
         char msg[64];
 
         snprintf(msg, sizeof(msg), "RD error: counter %u, err %d", ranging_counter, err);
         (void)serialize_send_log_message(msg);
 
-        /* Mirror the mismatch/aborted recovery below: the sem was taken at
-         * the new-procedure gate in cs_initiator.c, and without this give
-         * every subsequent procedure drops at the gate — the data path (and
-         * COBS stream) stalls permanently (see #109). */
+        /* Release the local step buffer after errors so later procedures can be received. */
         net_buf_simple_reset(cs_initiator_get_local_steps());
 
         if (!(cs_initiator_get_ras_feature_bits() & RAS_FEAT_REALTIME_RD))
@@ -135,9 +152,7 @@ static void ranging_data_cb(struct bt_conn * p_conn, uint16_t ranging_counter, i
         return;
     }
 
-    /* CS liveness watchdog (#116): this is the "completed procedure with step
-     * data" signal. The len==0 branch above deliberately does NOT pet — during
-     * the abort-storm RDs keep arriving at 5/s but never reach this point. */
+    /* Empty or failed procedures must not keep the watchdog alive. */
     cs_watchdog_pet();
 
     static SubeventResultEvent_t local_event;
@@ -170,7 +185,7 @@ static void ranging_data_cb(struct bt_conn * p_conn, uint16_t ranging_counter, i
     cs_initiator_give_sem_data_ready();
 }
 
-/** @brief Callback for RAS "data ready" — requests on-demand ranging data from peer. */
+/** @brief Request available peer ranging data when its counter matches the local procedure. */
 static void ranging_data_ready_cb(struct bt_conn * p_conn, uint16_t ranging_counter)
 {
     LOG_DBG("Ranging data ready %i", ranging_counter);
@@ -190,15 +205,15 @@ static void ranging_data_ready_cb(struct bt_conn * p_conn, uint16_t ranging_coun
         }
     }
 }
-#endif /* CONFIG_MARS_CS_INLINE_PCT */
+#endif
 
-/** @brief Hook that saves the negotiated CS config for later use. */
+/** @brief Save the negotiated CS configuration for serialization. */
 static void config_create_hook(struct bt_conn_le_cs_config * config)
 {
     cs_config = *config;
 }
 
-/** @brief Fallback reboot if the watchdog's forced disconnect never completes. */
+/** @brief Reboot if watchdog recovery has not completed before the timer expires. */
 static void reboot_fallback_handler(struct k_timer * timer)
 {
     ARG_UNUSED(timer);
@@ -208,15 +223,10 @@ static void reboot_fallback_handler(struct k_timer * timer)
 
 static K_TIMER_DEFINE(reboot_fallback, reboot_fallback_handler, NULL);
 
-/**
- * @brief Recover stalled ranging on a dedicated worker thread.
- *
- * Notify the host, then disconnect to trigger a reboot. Arm a 2 s fallback
- * first so blocked logging or disconnect cannot prevent a reboot.
- */
+/** @brief Recover stalled ranging by disconnecting, with a timed reboot fallback. */
 static void cs_watchdog_recovery_cb(void)
 {
-    /* Arm before either UART output or the synchronous HCI command can block. */
+    /* Start the reboot timer before UART output or disconnect can block. */
     k_timer_start(&reboot_fallback, K_MSEC(2000), K_NO_WAIT);
 
     (void)serialize_send_log_message("CS watchdog: no completed procedure, forcing disconnect");
@@ -234,6 +244,7 @@ static void cs_watchdog_recovery_cb(void)
 #define RF_SWITCH_SUPPLY_GPIO_NODE DT_NODELABEL(gpio2)
 #define RF_SWITCH_SUPPLY_GPIO_PIN  5
 
+/** @brief Initialize the initiator and process ranging data until shutdown. */
 int main(void)
 {
     int err;
@@ -261,8 +272,7 @@ int main(void)
         return 0;
     }
 
-    /* CS liveness watchdog (#116): inert until the first completed procedure
-     * with step data pets it, so the handshake never false-triggers it. */
+    /* The watchdog starts on the first completed procedure, leaving setup time unrestricted. */
     cs_watchdog_init(cs_watchdog_recovery_cb);
 
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
@@ -273,20 +283,13 @@ int main(void)
 #endif
     cs_initiator_set_config_created_cb(config_create_hook);
 
-    const struct cs_initiator_config config = {
-        /* ~5.33 Hz at a 37.5 ms connection interval, with UART headroom for
-         * 75 Mode-0/2 steps at 921600 baud. Revisit if these settings change. */
-        .cs_sync_phy            = BT_CONN_LE_CS_SYNC_1M_PHY,
-        .procedure_phy          = BT_LE_CS_PROCEDURE_PHY_2M,
-        .min_procedure_interval = 5,
-        .max_procedure_interval = 5,
-    };
+    const struct cs_initiator_config config = get_initiator_config();
 
     err = cs_initiator_start(&config);
     if (err)
     {
         LOG_ERR("CS initiator start failed (err %d); rebooting", err);
-        /* Reset pending callbacks and connection state before retrying setup. */
+
         k_sleep(K_SECONDS(1));
         sys_reboot(SYS_REBOOT_COLD);
         return 0;
@@ -295,9 +298,7 @@ int main(void)
     while (true)
     {
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-        /* IPT: this thread is the serialize consumer — this call runs the process callback on the next event pair the
-         * skeleton handed over (see process_subevent_cb and docs/architecture.md for why this must stay off the BT RX
-         * thread; #173). */
+
         cs_initiator_consume_pending_event();
 #else
         cs_initiator_take_sem_data_ready();
