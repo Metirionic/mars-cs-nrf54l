@@ -30,7 +30,7 @@
 
 LOG_MODULE_DECLARE(app_main, LOG_LEVEL_INF);
 
-/** Wait for an asynchronous setup result; a missing callback is a timeout. */
+/** @brief Wait for a setup callback and return its result, or -ETIMEDOUT if it never arrives. */
 static int wait_for_setup(struct ble_setup_completion * completion, const char * phase)
 {
     int err = k_sem_take(&completion->done, K_MSEC(CONFIG_MARS_CS_SETUP_TIMEOUT_MS));
@@ -46,7 +46,6 @@ static int wait_for_setup(struct ble_setup_completion * completion, const char *
     return completion->result;
 }
 
-/* Setup completions and data handoff semaphores. */
 static K_SEM_DEFINE(sem_data_ready, 0, 1);
 static struct ble_setup_completion setup_remote_capabilities_obtained;
 static struct ble_setup_completion setup_config_created;
@@ -56,12 +55,11 @@ static struct ble_setup_completion setup_security;
 static struct ble_setup_completion setup_procedure_enabled;
 static K_SEM_DEFINE(sem_local_steps, 1, 1);
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-/** @brief IPT event handoff (#173): 1 = the event pair below is free for the
- * RX thread to populate; 0 = the main loop owns it (serializing). */
+/* A token allows the Bluetooth receive thread to fill the event pair; the consumer releases it. */
 static K_SEM_DEFINE(sem_event_free, 1, 1);
-/** @brief Completed subevents dropped because the serialize consumer was busy. */
+
 static uint32_t g_event_backlog_drops;
-/** @brief Static event pair handed from the RX thread to the main loop. */
+
 static SubeventResultEvent_t g_local_event;
 static SubeventResultEvent_t g_peer_event;
 #endif
@@ -80,10 +78,11 @@ static uint32_t ras_feature_bits;
 
 static struct bt_conn_le_cs_subevent_result g_latest_subevent_header;
 #if IS_ENABLED(CONFIG_BT_RAS_RREQ)
-/* Bound metadata storage like the step buffer; reject a procedure on overflow. */
+
 static struct cs_local_subevent g_subevents[BT_RAS_MAX_STEPS_PER_PROCEDURE];
 static size_t                   g_subevent_count;
 
+/** @brief Return local subevent metadata and its entry count. */
 const struct cs_local_subevent * cs_initiator_get_subevents(size_t * p_count)
 {
     *p_count = g_subevent_count;
@@ -99,7 +98,7 @@ static cs_initiator_ranging_data_ready_cb gp_ranging_data_ready_cb;
 static cs_initiator_config_created_cb     gp_config_created_cb;
 static cs_initiator_process_subevent_cb   gp_process_subevent_cb;
 
-/** @brief Negotiated CS config (timings) captured from the config-created event. */
+/* Negotiated settings used to calculate the procedure timing budget. */
 static struct bt_conn_le_cs_config g_created_config;
 
 /** @brief Get the current BLE connection reference. */
@@ -156,7 +155,7 @@ struct bt_conn_le_cs_subevent_result * cs_initiator_get_latest_subevent_header(v
     return &g_latest_subevent_header;
 }
 
-/** @brief Give the sem_local_steps semaphore (signal that local data buffer is available). */
+/** @brief Release the local step buffer and clear its subevent metadata. */
 void cs_initiator_give_sem_local_steps(void)
 {
 #if IS_ENABLED(CONFIG_BT_RAS_RREQ)
@@ -165,26 +164,20 @@ void cs_initiator_give_sem_local_steps(void)
     k_sem_give(&sem_local_steps);
 }
 
-/** @brief Give the sem_data_ready semaphore (signal that ranging data is ready for processing). */
+/** @brief Signal that ranging data is ready for processing. */
 void cs_initiator_give_sem_data_ready(void)
 {
     k_sem_give(&sem_data_ready);
 }
 
-/** @brief Wait on the sem_data_ready semaphore (blocks until ranging data is available). */
+/** @brief Block until ranging data is ready for processing. */
 void cs_initiator_take_sem_data_ready(void)
 {
     k_sem_take(&sem_data_ready, K_FOREVER);
 }
 
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-/** @brief Consume the pending IPT event pair on the caller's thread.
- *
- * Blocks until the RX thread has populated a completed procedure's events
- * (sem_data_ready), runs the app's process callback — the blocking serialize +
- * UART TX path — then releases the handoff (sem_event_free) so the RX thread
- * may populate the next procedure.
- */
+/** @brief Wait for an IPT event pair, process it on the caller's thread, and release it for reuse. */
 void cs_initiator_consume_pending_event(void)
 {
     k_sem_take(&sem_data_ready, K_FOREVER);
@@ -196,27 +189,27 @@ void cs_initiator_consume_pending_event(void)
 
     k_sem_give(&sem_event_free);
 }
-#endif  // IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+#endif
 
-/** @brief Register the ranging data callback for realtime or on-demand RD mode. */
+/** @brief Register the callback for received peer ranging data. */
 void cs_initiator_set_ranging_data_cb(cs_initiator_ranging_data_cb p_cb)
 {
     gp_ranging_data_cb = p_cb;
 }
 
-/** @brief Register callback for RAS "data ready" notifications (on-demand RD mode). */
+/** @brief Register the callback for available on-demand peer ranging data. */
 void cs_initiator_set_ranging_data_ready_cb(cs_initiator_ranging_data_ready_cb p_cb)
 {
     gp_ranging_data_ready_cb = p_cb;
 }
 
-/** @brief Register callback invoked when CS config is created. */
+/** @brief Register the callback for successful CS configuration creation. */
 void cs_initiator_set_config_created_cb(cs_initiator_config_created_cb p_cb)
 {
     gp_config_created_cb = p_cb;
 }
 
-/** @brief Captures the negotiated config timings, then forwards to the app hook. */
+/** @brief Save the negotiated configuration for timing calculations and notify the application. */
 static void config_created_forwarder(struct bt_conn_le_cs_config * config)
 {
     g_created_config = *config;
@@ -227,14 +220,14 @@ static void config_created_forwarder(struct bt_conn_le_cs_config * config)
     }
 }
 
-/** @brief Register callback invoked to process populated subevent events (IPT mode). */
+/** @brief Register the callback run by the IPT event consumer. */
 void cs_initiator_set_process_subevent_cb(cs_initiator_process_subevent_cb p_cb)
 {
     gp_process_subevent_cb = p_cb;
 }
 
 #if IS_ENABLED(CONFIG_BT_RAS_RREQ)
-/** @brief Internal forwarder for RAS "data ready" notifications (on-demand RD mode). */
+/** @brief Forward available on-demand ranging data notifications to the application. */
 static void ranging_data_ready_cb(struct bt_conn * p_conn, uint16_t ranging_counter)
 {
     LOG_DBG("Ranging data ready %i", ranging_counter);
@@ -245,13 +238,13 @@ static void ranging_data_ready_cb(struct bt_conn * p_conn, uint16_t ranging_coun
     }
 }
 
-/** @brief Internal handler for RAS "data overwritten" notifications. */
+/** @brief Log when unread peer ranging data is overwritten. */
 static void ranging_data_overwritten_cb(struct bt_conn * p_conn, uint16_t ranging_counter)
 {
     LOG_INF("Ranging data overwritten %i", ranging_counter);
 }
 
-/** @brief Callback for when RAS feature bits are read from the peer. */
+/** @brief Save peer RAS features and complete the feature negotiation setup step. */
 static void ras_features_read_cb(struct bt_conn * p_conn, uint32_t feature_bits, int err)
 {
     if (err)
@@ -266,9 +259,9 @@ static void ras_features_read_cb(struct bt_conn * p_conn, uint32_t feature_bits,
 
     ble_setup_complete(&setup_ras_features, err < 0 ? err : (err ? -EIO : 0));
 }
-#endif  // CONFIG_BT_RAS_RREQ
+#endif
 
-/** @brief Callback for local CS subevent results — accumulates step data into net buffers. */
+/** @brief Collect local step data and hand completed results to the RAS or IPT consumer. */
 static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_subevent_result * result)
 {
     LOG_INF("Got subevent result %d.", (int)result->header.procedure_counter);
@@ -279,11 +272,11 @@ static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_sub
     }
 
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-    /* IPT mode: no RAS ranging-counter indirection; use the procedure counter directly. */
+
     uint16_t procedure_ranging_counter = result->header.procedure_counter;
-#else   // IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+#else
     uint16_t procedure_ranging_counter = bt_ras_rreq_get_ranging_counter(result->header.procedure_counter);
-#endif  // IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+#endif
     if (local_ranging_counter != procedure_ranging_counter)
     {
         local_ranging_counter = procedure_ranging_counter;
@@ -294,7 +287,7 @@ static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_sub
             net_buf_simple_reset(&latest_local_steps);
 #if IS_ENABLED(CONFIG_BT_RAS_RREQ)
             net_buf_simple_reset(&latest_peer_steps);
-#endif  // IS_ENABLED(CONFIG_BT_RAS_RREQ)
+#endif
 
             dropped_ranging_counter = result->header.procedure_counter;
             LOG_DBG("Dropped subevent results due to unfinished ranging data request.");
@@ -337,9 +330,7 @@ static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_sub
                     latest_local_steps.size);
             net_buf_simple_reset(&latest_local_steps);
             dropped_ranging_counter = result->header.procedure_counter;
-            /* Return the sem_local_steps token taken at the new-procedure gate
-             * above; IPT has no ranging_data_cb to recover it, so omitting this
-             * give permanently stalls every subsequent procedure. */
+            /* Release the buffer token so an overflow does not block later procedures. */
             k_sem_give(&sem_local_steps);
             return;
         }
@@ -357,21 +348,10 @@ static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_sub
         local_ranging_counter = procedure_ranging_counter;
 
 #if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-        /* IPT: local steps are complete. The shared skeleton handles the
-         * err/empty/populate/handoff protocol. The cascade below decides only
-         * the differing part; the shared tail after it (reset the net buffer,
-         * return the sem_local_steps token) runs once for every outcome:
-         *   - empty procedure → LOG_WRN only (nothing to consume)
-         *   - consumer busy → drop the procedure, counted (sem_event_free held)
-         *   - otherwise → populate → hand off to the main loop thread, which
-         *     runs the process callback (serialize + UART) via
-         *     cs_initiator_consume_pending_event(). The process callback must
-         *     NOT run here: it blocks on the UART TX-complete handshake, and
-         *     a blocked RX thread starves the SDC's step-data delivery until
-         *     it aborts the surplus subevents (#173). Giving sem_data_ready
-         *     before the shared tail is safe — the consumer reads only the
-         *     static event structs, which populate filled by value; the net
-         *     buffer is not read after populate. */
+        /* Copy step data into the event pair before waking the consumer.
+         * The callback runs on the consumer thread because UART output can block
+         * Bluetooth reception. The copied events remain valid when the step buffer is reset.
+         */
         if (latest_local_steps.len == 0)
         {
             LOG_WRN("IPT subevent produced no step data");
@@ -402,7 +382,7 @@ static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_sub
         {
             cs_initiator_give_sem_local_steps();
         }
-#endif  // IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+#endif
     }
     else if (result->header.procedure_done_status == BT_CONN_LE_CS_PROCEDURE_ABORTED)
     {
@@ -410,15 +390,12 @@ static void subevent_result_cb(struct bt_conn * p_conn, struct bt_conn_le_cs_sub
         net_buf_simple_reset(&latest_local_steps);
         k_sem_give(&sem_local_steps);
 
-        /* No process callback on abort — mirrors the RAS err path: do not
-         * wake the consumer on a failed/aborted procedure so the main loop
-         * does not process stale event data.
-         */
+        /* Do not wake the consumer: no new event pair was populated. */
     }
 }
 
 #if IS_ENABLED(CONFIG_BT_RAS_RREQ)
-/** @brief Callback for MTU exchange completion. */
+/** @brief Complete the MTU setup step with the exchange result. */
 static void mtu_exchange_cb(struct bt_conn * p_conn, uint8_t err, struct bt_gatt_exchange_params * params)
 {
     if (err)
@@ -432,7 +409,7 @@ static void mtu_exchange_cb(struct bt_conn * p_conn, uint8_t err, struct bt_gatt
     ble_setup_complete(&setup_mtu_exchange_done, 0);
 }
 
-/** @brief Callback for GATT discovery completion — allocates RAS handles. */
+/** @brief Assign discovered RAS handles, release discovery data, and complete the discovery step. */
 static void discovery_completed_cb(struct bt_gatt_dm * p_dm, void * p_context)
 {
     int err;
@@ -458,14 +435,14 @@ static void discovery_completed_cb(struct bt_gatt_dm * p_dm, void * p_context)
     ble_setup_complete(&setup_discovery_done, err ? err : release_err);
 }
 
-/** @brief Callback for GATT service not found during discovery. */
+/** @brief Fail discovery setup when the peer has no Ranging Service. */
 static void discovery_service_not_found_cb(struct bt_conn * p_conn, void * p_context)
 {
     LOG_ERR("Ranging Service not found");
     ble_setup_complete(&setup_discovery_done, -ENOENT);
 }
 
-/** @brief Callback for GATT discovery error. */
+/** @brief Complete discovery setup with the reported error. */
 static void discovery_error_found_cb(struct bt_conn * p_conn, int err, void * p_context)
 {
     LOG_INF("The discovery procedure failed (err %d)", err);
@@ -479,29 +456,21 @@ static struct bt_gatt_dm_cb discovery_cb = {
 };
 
 static struct bt_gatt_exchange_params mtu_exchange_params = {.func = mtu_exchange_cb};
-#endif  // IS_ENABLED(CONFIG_BT_RAS_RREQ)
+#endif
 
 /**
- * @brief Execute the full CS initiator connection and configuration flow.
+ * @brief Connect to a peer and configure and enable CS procedures.
  *
- * Blocks until CS procedures are enabled. Performs:
- *   - BLE scan and connection
- *   - Security and MTU negotiation
- *   - GATT discovery of Ranging Service
- *   - RAS feature negotiation and subscription
- *   - CS capability exchange
- *   - CS config creation
- *   - CS security enable
- *   - CS procedure parameter configuration and enable
+ * Waits indefinitely for a connection, then applies a timeout to each setup step.
+ * Reboot before retrying a failed setup.
  *
- * @param p_config  Target-specific configuration parameters.
- * @return 0 on success, negative errno on error.
+ * @param p_config Firmware CS settings and procedure interval.
+ * @return 0 on success, negative errno on failure.
  */
 int cs_initiator_start(const struct cs_initiator_config * p_config)
 {
     int err;
 
-    /* Startup is one-shot; the application reboots after any setup failure. */
     struct ble_setup_completion * completions[] = {
         &setup_connected,
         &setup_security,
@@ -577,7 +546,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
     }
 
 #if !IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-    /* RAS mode: exchange MTU and discover the Ranging Service before subscribing. */
+
     err = bt_gatt_exchange_mtu(ble_callbacks_get_connection(), &mtu_exchange_params);
     if (err)
     {
@@ -603,7 +572,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
     {
         return err;
     }
-#endif  // !IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+#endif
 
     const struct bt_le_cs_set_default_settings_param default_settings = {
         .enable_initiator_role     = true,
@@ -620,7 +589,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
     }
 
 #if !IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-    /* RAS mode: negotiate RAS feature bits and subscribe to ranging data. */
+
     err = bt_ras_rreq_read_features(ble_callbacks_get_connection(), ras_features_read_cb);
     if (err)
     {
@@ -675,7 +644,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
             return err;
         }
     }
-#endif  // !IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
+#endif
 
     err = bt_le_cs_read_remote_supported_capabilities(ble_callbacks_get_connection());
     if (err)
@@ -690,25 +659,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
         return err;
     }
 
-    struct bt_le_cs_create_config_params config_params = {
-        .id                     = CS_CONFIG_ID,
-        .mode                   = BT_CONN_LE_CS_MAIN_MODE_2_NO_SUB_MODE,
-        .min_main_mode_steps    = 2,
-        .max_main_mode_steps    = 5,
-        .main_mode_repetition   = 0,
-        .mode_0_steps           = NUM_MODE_0_STEPS,
-        .role                   = BT_CONN_LE_CS_ROLE_INITIATOR,
-        .rtt_type               = BT_CONN_LE_CS_RTT_TYPE_AA_ONLY,
-        .cs_sync_phy            = p_config->cs_sync_phy,
-        .channel_map_repetition = 1,
-        .channel_selection_type = BT_CONN_LE_CS_CHSEL_TYPE_3B,
-        .ch3c_shape             = BT_CONN_LE_CS_CH3C_SHAPE_HAT,
-        .ch3c_jump              = 2,
-#if IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-        /* Enable inline PCT transfer. */
-        .cs_enhancements_1 = 1,
-#endif  // IS_ENABLED(CONFIG_MARS_CS_INLINE_PCT)
-    };
+    struct bt_le_cs_create_config_params config_params = p_config->create_config;
 
     bt_le_cs_set_valid_chmap_bits(config_params.channel_map);
 
@@ -776,7 +727,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
             timing.connection_interval_units);
 
     const struct bt_le_cs_set_procedure_parameters_param procedure_params = {
-        .config_id                     = CS_CONFIG_ID,
+        .config_id                     = config_params.id,
         .max_procedure_len             = timing.max_procedure_units,
         .min_procedure_interval        = p_config->min_procedure_interval,
         .max_procedure_interval        = p_config->max_procedure_interval,
@@ -798,10 +749,8 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
         return err;
     }
 
-    /* Request the connection interval calculated for this CS budget.
-     * The update is asynchronous. CS procedures are enabled below without
-     * waiting for completion. This assumes the current connection interval
-     * also accommodates the calculated CS budget.
+    /* CS starts without waiting for this asynchronous interval update.
+     * The current connection interval must also accommodate the calculated CS budget.
      */
     const struct bt_le_conn_param conn_param =
         BT_LE_CONN_PARAM_INIT(timing.connection_interval_units,
@@ -815,7 +764,7 @@ int cs_initiator_start(const struct cs_initiator_config * p_config)
     }
 
     struct bt_le_cs_procedure_enable_param params = {
-        .config_id = CS_CONFIG_ID,
+        .config_id = config_params.id,
         .enable    = 1,
     };
 
